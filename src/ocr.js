@@ -6,6 +6,11 @@ import { config } from './config.js';
 
 const run = promisify(execFile);
 
+// Најдуже што једна страна сме да се чита. На бесплатном хостингу са
+// десетином процесора страна траје и минут, па је рок широк. Служи само
+// да заглављен процес не задржи проверу заувек.
+const PAGE_TIMEOUT_MS = 5 * 60_000;
+
 // Ивице табеле Tesseract чита као засебне речи од једног знака. Оне помераju
 // почетак реда и кваре препознавање цртице, па се одбацују пре обраде.
 // Цртица се овде намерно чува: она означава почетак ставке.
@@ -40,7 +45,7 @@ export async function readWords(imagePath) {
   ];
 
   try {
-    await run(config.ocr.binary, args, { maxBuffer: 32 * 1024 * 1024 });
+    await run(config.ocr.binary, args, { maxBuffer: 32 * 1024 * 1024, timeout: PAGE_TIMEOUT_MS });
   } catch (error) {
     if (error.code === 'ENOENT') {
       throw new Error(

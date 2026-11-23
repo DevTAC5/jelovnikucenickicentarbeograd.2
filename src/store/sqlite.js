@@ -112,7 +112,46 @@ export async function updateSourceFooter(id, { allergens, note }) {
 
 /* ---------- Дани и ставке ---------- */
 
+/** Извршава посао у трансакцији, а при грешци враћа све како је било. */
+function inTransaction(work) {
+  db.exec('BEGIN');
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 export async function upsertDay(sourceId, day) {
+  inTransaction(() => writeDay(sourceId, day));
+}
+
+/**
+ * Извор и сви његови дани, у једној трансакцији.
+ *
+ * Док су ишли одвојено, извор је могао да се упише, а неки дан после
+ * њега да падне. Отисак PDF-а би тада остао у бази, па би свака следећа
+ * провера видела „већ обрађено” и прескочила јеловник коме фале дани.
+ */
+export async function saveMenu(source, days) {
+  return inTransaction(() => {
+    const info = db.prepare(`
+      INSERT INTO sources (url, sha256, bytes, period_from, period_to, allergens, note, fetched_at, day_count)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      source.url, source.sha256, source.bytes, source.periodFrom, source.periodTo,
+      source.allergens, source.note, now(), source.dayCount,
+    );
+    const sourceId = Number(info.lastInsertRowid);
+    for (const day of days) writeDay(sourceId, day);
+    return sourceId;
+  });
+}
+
+function writeDay(sourceId, day) {
   db.prepare('DELETE FROM items WHERE date = ?').run(day.date);
   db.prepare(`
     INSERT INTO days (date, weekday, source_id, updated_at) VALUES (?, ?, ?, ?)

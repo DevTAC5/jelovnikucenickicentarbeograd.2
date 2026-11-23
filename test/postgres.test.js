@@ -167,6 +167,33 @@ test('Postgres: мени постоји само за дан који има с�
   assert.equal(await store.hasMenuFor('2026-12-25'), false);
 });
 
+test('Postgres: јеловник се уписује цео или никако', { skip }, async () => {
+  // Прави квар из новембра 2026: скен је 16.11. прочитао као 46.11, а
+  // Postgres такав датум одбија. Извор и дани морају да падну заједно, да
+  // отисак PDF-а не остане у бази уз јеловник коме фале дани, јер би га
+  // свака следећа провера прескочила као већ обрађен.
+  const source = {
+    url: 'https://primer.rs/novembar.pdf',
+    sha256: 'hash-novembar',
+    bytes: 99,
+    periodFrom: '2026-11-17',
+    periodTo: '2026-11-18',
+    allergens: '',
+    note: '',
+    dayCount: 2,
+  };
+  const dan = (date) => ({ date, weekday: 'уторак', dorucak: ['чај'], rucak: ['супа'], vecera: ['пита'] });
+
+  await assert.rejects(store.saveMenu(source, [dan('2026-11-17'), dan('2026-11-46')]));
+  assert.equal(await store.findSourceByHash('hash-novembar'), null, 'отисак не сме да остане');
+  assert.equal(await store.getDay('2026-11-17'), null, 'ни дан пре квара не сме да остане');
+
+  const id = await store.saveMenu(source, [dan('2026-11-17'), dan('2026-11-18')]);
+  assert.ok(id > 0);
+  assert.ok(await store.findSourceByHash('hash-novembar'));
+  assert.deepEqual((await store.getDay('2026-11-18')).meals.vecera, ['пита']);
+});
+
 test('оба складишта нуде исти скуп функција', async () => {
   const sqlite = await import('../src/store/sqlite.js');
   const pg = await import('../src/store/postgres.js');

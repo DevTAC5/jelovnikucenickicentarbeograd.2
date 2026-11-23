@@ -11,13 +11,12 @@ import { readWords } from './ocr.js';
 import { parsePage, parseFooter, assembleDays, headerColumns } from './table.js';
 import { buildLexicon, correctDay } from './dictionary.js';
 import { toCyrillic } from './translit.js';
-import { weekdayOf } from './dates.js';
+import { weekdayOf, isRealDate } from './dates.js';
 import { acceptMenu } from './validate.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SEED = path.join(here, '..', 'fixtures', 'jelovnik-2026-09-I.json');
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MEALS = ['dorucak', 'rucak', 'vecera'];
 
 /** Ставке из ручног преписа, почетни речник кад база је још празна. */
@@ -46,13 +45,18 @@ function cleanList(list) {
 
 /** Провера и чишћење пре уписа у базу. */
 export function normalize(parsed) {
+  // Само дани који постоје у календару. Облик "YYYY-MM-DD" није довољан:
+  // "2026-11-46" га има, а Postgres такав датум одбија и упис пада.
   const days = (parsed.days || [])
-    .filter((day) => ISO_DATE.test(day.date))
+    .filter((day) => isRealDate(day.date))
     .map((day) => ({
       date: day.date,
       // Несклад датума мора да преживи нормализацију, јер је то један од
       // знакова да обрада више не прати документ.
       ...(day.dateConflict ? { dateConflict: day.dateConflict } : {}),
+      // Изведен датум такође, да провера стигне да га пријави. Без овога
+      // упозорење „датум није прочитан” никад није стизало до /health.
+      ...(day.dateGuessed ? { dateGuessed: true } : {}),
       // Дан у недељи се рачуна из датума, а не чита са скена. Датум је
       // поуздан јер су то само цифре, док реч поред њега скен често
       // прочита погрешно.
@@ -68,8 +72,8 @@ export function normalize(parsed) {
   const unique = days.filter((day) => !seen.has(day.date) && seen.add(day.date));
 
   return {
-    periodFrom: ISO_DATE.test(parsed.period_from) ? parsed.period_from : unique[0]?.date ?? null,
-    periodTo: ISO_DATE.test(parsed.period_to) ? parsed.period_to : unique.at(-1)?.date ?? null,
+    periodFrom: isRealDate(parsed.period_from) ? parsed.period_from : unique[0]?.date ?? null,
+    periodTo: isRealDate(parsed.period_to) ? parsed.period_to : unique.at(-1)?.date ?? null,
     allergens: toCyrillic(String(parsed.allergens || '').trim()),
     note: toCyrillic(String(parsed.note || '').trim()),
     days: unique,
@@ -104,9 +108,10 @@ export async function extractMenu(pdfBytes, { knownItems = [] } = {}) {
     const days = assembleDays(pages);
     const corrected = days.map((day) => correctDay(day, lexicon));
 
+    // Период се не узима из првог и последњег блока по редоследу у
+    // документу, него га normalize изведе из сређених дана. Тако је увек
+    // у складу са оним што се стварно уписује.
     const menu = normalize({
-      period_from: corrected[0]?.date,
-      period_to: corrected.at(-1)?.date,
       allergens: footer.allergens,
       note: footer.note,
       days: corrected,

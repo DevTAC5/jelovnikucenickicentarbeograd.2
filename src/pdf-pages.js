@@ -22,7 +22,8 @@ export async function toPageImages(pdfBytes, { dpi = 200 } = {}) {
   fs.writeFileSync(pdfPath, pdfBytes);
 
   try {
-    await run('pdftoppm', ['-r', String(dpi), '-jpeg', pdfPath, path.join(dir, 'page')]);
+    // Рок само да заглављен процес не задржи проверу заувек.
+    await run('pdftoppm', ['-r', String(dpi), '-jpeg', pdfPath, path.join(dir, 'page')], { timeout: 3 * 60_000 });
     const files = fs.readdirSync(dir).filter((f) => f.startsWith('page') && f.endsWith('.jpg')).sort();
     if (files.length > 0) {
       return { files: files.map((f) => path.join(dir, f)), dir, method: 'pdftoppm' };

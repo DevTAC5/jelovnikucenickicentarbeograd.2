@@ -38,6 +38,22 @@ export function shiftDate(isoDate, days) {
   return moved.toISOString().slice(0, 10);
 }
 
+/**
+ * Да ли "YYYY-MM-DD" означава дан који стварно постоји.
+ *
+ * Облик није довољан. Скен је 16.11. прочитао као 46.11, а "2026-11-46"
+ * има исправан облик. Тај датум је прошао сву обраду, па га је тек
+ * Postgres одбио при упису, и јеловник за другу половину новембра 2026.
+ * није ушао у базу дванаест дана. SQLite га је примао без речи, па се на
+ * развоју ништа није видело.
+ */
+export function isRealDate(isoDate) {
+  if (typeof isoDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return false;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  return probe.getUTCFullYear() === y && probe.getUTCMonth() === m - 1 && probe.getUTCDate() === d;
+}
+
 /** Дан у недељи на ћирилици за ISO датум. */
 export function weekdayOf(isoDate) {
   const [y, m, d] = isoDate.split('-').map(Number);

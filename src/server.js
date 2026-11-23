@@ -153,7 +153,8 @@ function requireAdmin(req, res, next) {
 // надокнади најаве које су пропале док јеловника још није било.
 app.post('/api/admin/ingest', requireAdmin, async (req, res) => {
   try {
-    res.json(await checkSource());
+    const ishod = await checkSource();
+    res.status(ishod.failed?.length ? 500 : 200).json(ishod);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

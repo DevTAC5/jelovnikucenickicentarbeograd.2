@@ -12,6 +12,8 @@
 // Док су се блокови тражили по заглављима, та два дана нису постојала, а
 // њихова јела су се прелила у претходни дан.
 
+import { isRealDate } from './dates.js';
+
 const MEALS = ['dorucak', 'rucak', 'vecera'];
 const HEADERS = { ДОРУЧАК: 'dorucak', РУЧАК: 'rucak', ВЕЧЕРА: 'vecera' };
 const DATE = /(\d{2})\.(\d{2})\.(\d{4})/;
@@ -175,13 +177,22 @@ const NOISE_LETTERS = 2;
  * Датум сам по себи не означава дан, јер га носи и заглавље стране. Дан се
  * познаје по положају: његов датум отвара ред, а лево од датума сме да
  * стоји само оно што је скен добацио од линија табеле.
+ *
+ * Враћа `{ date }` за ред који отвара дан, иначе `null`. Ред јесте дан и
+ * кад датум у њему не постоји у календару: скен је 16.11. прочитао као
+ * 46.11. Тада је `date` празан, а `assembleDays` га изведе из суседа.
+ * Без овога се јела тог дана прелију у претходни, или нестану.
  */
-function dayDate(line) {
+export function dayDate(line) {
   let letters = 0;
 
   for (const word of line.words) {
     const hit = word.text.match(DATE);
-    if (hit) return letters <= NOISE_LETTERS ? `${hit[3]}-${hit[2]}-${hit[1]}` : null;
+    if (hit) {
+      if (letters > NOISE_LETTERS) return null;
+      const iso = `${hit[3]}-${hit[2]}-${hit[1]}`;
+      return { date: isRealDate(iso) ? iso : null };
+    }
 
     if (PART_DATE.test(word.text)) return null;
     letters += (word.text.match(/\p{L}/gu) || []).length;
@@ -240,8 +251,8 @@ export function parsePage(allWords, lexicon = null, columns = null) {
 
   const anchors = [];
   lines.forEach((line, index) => {
-    const date = dayDate(line);
-    if (date) anchors.push({ index, date });
+    const opens = dayDate(line);
+    if (opens) anchors.push({ index, date: opens.date });
   });
 
   return anchors.map((anchor, order) => {
@@ -358,6 +369,46 @@ const asTime = (iso) => Date.parse(`${iso}T00:00:00Z`);
 const asIso = (time) => new Date(time).toISOString().slice(0, 10);
 
 /**
+ * Брише датуме који не могу да буду тачни, па их попуњавање третира као
+ * непрочитане.
+ *
+ * Скен уме да погреши цифру: 16 постане 46, 17 постане 11. Први датум не
+ * постоји у календару, други постоји али квари редослед. Пре овога је
+ * први срушио упис у базу, а други би обележио несклад и зауставио цео
+ * јеловник, иако је погрешна била једна цифра једног дана.
+ *
+ * Датум који квари редослед проглашава се погрешним само кад његови
+ * суседи међусобно јесу у реду, јер је тада јасно да греши он, а не они.
+ * Кад се то не може рећи, датум остаје, а несклад се пријави као и до
+ * сада. Попуњавање после овога важи и даље само кад је низ јединствен.
+ */
+function dropMisreadDates(days) {
+  const at = (i) => asTime(days[i].date);
+  const known = [];
+  for (let i = 0; i < days.length; i += 1) {
+    if (days[i].date && !isRealDate(days[i].date)) days[i].date = null;
+    if (days[i].date) known.push(i);
+  }
+
+  const wrong = [];
+  for (let k = 0; k < known.length; k += 1) {
+    const i = known[k];
+    const prev = known[k - 1];
+    const next = known[k + 1];
+    if (prev !== undefined && next !== undefined) {
+      if (at(prev) < at(next) && !(at(prev) < at(i) && at(i) < at(next))) wrong.push(i);
+    } else if (next !== undefined) {
+      const next2 = known[k + 2];
+      if (next2 !== undefined && at(next) < at(next2) && at(i) >= at(next)) wrong.push(i);
+    } else if (prev !== undefined) {
+      const prev2 = known[k - 2];
+      if (prev2 !== undefined && at(prev2) < at(prev) && at(i) <= at(prev)) wrong.push(i);
+    }
+  }
+  for (const i of wrong) days[i].date = null;
+}
+
+/**
  * Спаја стране у један јеловник и попуњава датуме који нису прочитани.
  *
  * Прочитан датум је извор истине. Раније се датум изводио из редног броја
@@ -373,6 +424,7 @@ const asIso = (time) => new Date(time).toISOString().slice(0, 10);
  */
 export function assembleDays(pages) {
   const days = pages.flat().map((day) => ({ ...day }));
+  dropMisreadDates(days);
   if (!days.some((day) => day.date)) return days;
 
   for (let i = 0; i < days.length; i += 1) {

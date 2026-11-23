@@ -36,6 +36,8 @@ try {
   } else {
     const result = await runIngest();
     console.log(`Обрађено: ${result.processed.length}, прескочено: ${result.skipped.length}`);
+    for (const entry of result.failed) console.error(`Грешка: ${entry.url}: ${entry.error}`);
+    if (result.failed.length > 0 || result.rejected.length > 0) process.exit(1);
   }
   process.exit(0);
 } catch (error) {

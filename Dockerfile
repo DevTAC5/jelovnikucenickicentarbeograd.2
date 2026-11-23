@@ -24,10 +24,14 @@ RUN npm ci --omit=dev
 
 COPY . .
 
+# OMP_THREAD_LIMIT=1: Tesseract подразумевано диже више нити, а бесплатна
+# услуга има десетину процесора. Нити се тада отимају о исто језгро и
+# читање траје дуже него у једној нити. Резултат читања се не мења.
 ENV NODE_ENV=production \
     TESSDATA_DIR=/app/tessdata \
     TESSERACT_BIN=tesseract \
-    TZ_NAME=Europe/Belgrade
+    TZ_NAME=Europe/Belgrade \
+    OMP_THREAD_LIMIT=1
 
 # Језички подаци се скидају при градњи, а не при подизању, да прво
 # покретање не чека мрежу. Узима се "best" издање, оно на коме је

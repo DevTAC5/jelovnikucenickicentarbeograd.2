@@ -10,6 +10,8 @@
 // Границе испод изведене су из мерења на правом документу за септембар
 // 2026: 15 дана, од 9 до 16 ставки по дану, ниједан празан оброк.
 
+import { isRealDate } from './dates.js';
+
 const MEALS = ['dorucak', 'rucak', 'vecera'];
 
 export const LIMITS = {
@@ -48,7 +50,18 @@ export function acceptMenu(menu) {
 
   const perDay = [];
 
+  // Датум који не постоји у календару база одбија, а одбијен упис се до
+  // сада видео само у дневнику сервера. Овде се зауставља на време и види
+  // се у /health.
+  for (const field of ['periodFrom', 'periodTo']) {
+    if (menu?.[field] != null && !isRealDate(menu[field])) {
+      problems.push(`период: ${menu[field]} није стваран датум`);
+    }
+  }
+
   for (const day of days) {
+    if (!isRealDate(day.date)) problems.push(`${day.date}: није стваран датум`);
+
     const counts = MEALS.map((meal) => (day[meal] || []).length);
     const total = counts.reduce((sum, n) => sum + n, 0);
     perDay.push(total);

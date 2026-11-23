@@ -95,10 +95,11 @@ export function cronRoutes() {
     return background(naziv, () => notifyMeal(meal, { force: probno }))(req, res, next);
   });
 
-  // Сигнал за спољни надзор. Враћа грешку кад је последња обрада одбијена,
-  // да сервис за распоред пошаље обавештење уместо да квар прође тихо.
+  // Сигнал за спољни надзор. Враћа грешку кад је последња обрада одбијена
+  // или пукла, да сервис за распоред пошаље обавештење уместо да квар
+  // прође тихо.
   both('/status', (req, res) => {
-    const failed = lastIngest().status === 'одбијено';
+    const failed = ['одбијено', 'грешка'].includes(lastIngest().status);
     res.status(failed ? 500 : 200).json(failed ? NOT_OK : OK);
   });
 

@@ -223,6 +223,76 @@ test('датум се не погађа кад низ није јединств�
   assert.equal(days[1].dateGuessed, undefined);
 });
 
+/* ---------- Погрешно прочитан датум (новембар 2026) ---------- */
+
+const { isRealDate } = await import('../src/dates.js');
+const { dayDate } = await import('../src/table.js');
+
+test('облик датума није довољан, дан мора да постоји у календару', () => {
+  assert.equal(isRealDate('2026-11-16'), true);
+  assert.equal(isRealDate('2026-11-46'), false);
+  assert.equal(isRealDate('2026-02-29'), false);
+  assert.equal(isRealDate('2028-02-29'), true);
+  assert.equal(isRealDate('2026-13-01'), false);
+  assert.equal(isRealDate(null), false);
+});
+
+test('ред са немогућим датумом и даље отвара дан, без датума', () => {
+  // Скен је 16.11.2026. прочитао као 46.11.2026. Ред и даље отвара дан,
+  // иначе би се његова јела прелила у претходни дан или нестала.
+  const line = (text) => ({ text, words: [{ text }] });
+  assert.deepEqual(dayDate(line('46.11.2026.год')), { date: null });
+  assert.deepEqual(dayDate(line('17.11.2026.год.(уторак)')), { date: '2026-11-17' });
+  assert.equal(dayDate(line('јунећа супа')), null);
+});
+
+test('немогућ датум на почетку јеловника изводи се из суседа', () => {
+  // Тачан ток из PDF-а за другу половину новембра 2026.
+  const days = assembleDays([[
+    { date: '2026-11-46' }, { date: '2026-11-17' }, { date: '2026-11-18' },
+  ]]);
+  assert.equal(days[0].date, '2026-11-16');
+  assert.equal(days[0].dateGuessed, true);
+  assert.equal(days.some((day) => day.dateConflict), false);
+});
+
+test('једна погрешна цифра која квари редослед не обара цео јеловник', () => {
+  // 17 прочитано као 11: датум постоји, али није после претходног. Суседи
+  // међусобно јесу у реду, па је јасно да греши он.
+  const days = assembleDays([[
+    { date: '2026-11-16' }, { date: '2026-11-11' }, { date: '2026-11-18' },
+  ]]);
+  assert.equal(days[1].date, '2026-11-17');
+  assert.equal(days[1].dateGuessed, true);
+  assert.equal(days.some((day) => day.dateConflict), false);
+});
+
+test('погрешна цифра на почетку и крају се препознаје по двојици суседа', () => {
+  const first = assembleDays([[
+    { date: '2026-11-26' }, { date: '2026-11-17' }, { date: '2026-11-18' },
+  ]]);
+  assert.equal(first[0].date, '2026-11-16');
+
+  const last = assembleDays([[
+    { date: '2026-11-28' }, { date: '2026-11-29' }, { date: '2026-11-20' },
+  ]]);
+  assert.equal(last[2].date, '2026-11-30');
+});
+
+test('немогућ датум не пролази нормализацију ни проверу', async () => {
+  const { acceptMenu } = await import('../src/validate.js');
+  const raw = JSON.parse(fs.readFileSync('./fixtures/jelovnik-2026-09-I.json', 'utf8'));
+  raw.period_from = '2026-09-46';
+  raw.days[0].date = '2026-09-46';
+  const menu = normalize(raw);
+  assert.equal(menu.days.some((day) => day.date === '2026-09-46'), false);
+  assert.equal(isRealDate(menu.periodFrom), true, 'период се изводи из правих дана');
+
+  const verdict = acceptMenu({ ...menu, days: [...menu.days, { ...menu.days[1], date: '2026-09-46' }] });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.problems.some((p) => p.includes('није стваран датум')), verdict.problems.join('; '));
+});
+
 test('средина колоне је медијана свих заглавља у документу', () => {
   // Документ не понавља заглавље уз сваки дан, па средина мора да се
   // измери на целом документу. Једно промашено читање не сме да је помери.

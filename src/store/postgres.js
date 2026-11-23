@@ -148,40 +148,71 @@ export async function updateSourceFooter(id, { allergens, note }) {
 
 /* ---------- Дани и ставке ---------- */
 
-export async function upsertDay(sourceId, day) {
+/** Уписује један дан преко већ отворене трансакције. */
+async function writeDay(client, sourceId, day) {
+  await client.query('DELETE FROM items WHERE date = $1', [day.date]);
+  await client.query(
+    `INSERT INTO days (date, weekday, source_id, updated_at) VALUES ($1, $2, $3, now())
+     ON CONFLICT (date) DO UPDATE SET weekday = excluded.weekday,
+                                      source_id = excluded.source_id,
+                                      updated_at = excluded.updated_at`,
+    [day.date, day.weekday, sourceId],
+  );
+
+  // Све ставке једног дана иду једним упитом, јер је свака мрежна тура
+  // ка хостованој бази скупља од самог уписа.
+  const values = [];
+  const params = [];
+  for (const meal of ['dorucak', 'rucak', 'vecera']) {
+    (day[meal] || []).forEach((label, index) => {
+      params.push(day.date, meal, index, label);
+      values.push(`($${params.length - 3}, $${params.length - 2}, $${params.length - 1}, $${params.length})`);
+    });
+  }
+  if (values.length > 0) {
+    await client.query(`INSERT INTO items (date, meal, ord, label) VALUES ${values.join(', ')}`, params);
+  }
+}
+
+/** Отвара трансакцију, а при грешци враћа све како је било. */
+async function inTransaction(work) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('DELETE FROM items WHERE date = $1', [day.date]);
-    await client.query(
-      `INSERT INTO days (date, weekday, source_id, updated_at) VALUES ($1, $2, $3, now())
-       ON CONFLICT (date) DO UPDATE SET weekday = excluded.weekday,
-                                        source_id = excluded.source_id,
-                                        updated_at = excluded.updated_at`,
-      [day.date, day.weekday, sourceId],
-    );
-
-    // Све ставке једног дана иду једним упитом, јер је свака мрежна тура
-    // ка хостованој бази скупља од самог уписа.
-    const values = [];
-    const params = [];
-    for (const meal of ['dorucak', 'rucak', 'vecera']) {
-      (day[meal] || []).forEach((label, index) => {
-        params.push(day.date, meal, index, label);
-        values.push(`($${params.length - 3}, $${params.length - 2}, $${params.length - 1}, $${params.length})`);
-      });
-    }
-    if (values.length > 0) {
-      await client.query(`INSERT INTO items (date, meal, ord, label) VALUES ${values.join(', ')}`, params);
-    }
-
+    const result = await work(client);
     await client.query('COMMIT');
+    return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
     client.release();
   }
+}
+
+export async function upsertDay(sourceId, day) {
+  await inTransaction((client) => writeDay(client, sourceId, day));
+}
+
+/**
+ * Извор и сви његови дани, у једној трансакцији.
+ *
+ * Док су ишли одвојено, извор је могао да се упише, а неки дан после
+ * њега да падне. Отисак PDF-а би тада остао у бази, па би свака следећа
+ * провера видела „већ обрађено” и прескочила јеловник коме фале дани.
+ */
+export async function saveMenu(source, days) {
+  return inTransaction(async (client) => {
+    const { rows } = await client.query(
+      `INSERT INTO sources (url, sha256, bytes, period_from, period_to, allergens, note, day_count)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [source.url, source.sha256, source.bytes, source.periodFrom, source.periodTo,
+        source.allergens, source.note, source.dayCount],
+    );
+    const sourceId = Number(rows[0].id);
+    for (const day of days) await writeDay(client, sourceId, day);
+    return sourceId;
+  });
 }
 
 export async function getDay(date) {
