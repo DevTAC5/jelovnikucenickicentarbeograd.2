@@ -8,7 +8,46 @@
 // сваком подизању, а мења само оно што се стварно разликује.
 
 import { trimTail } from './table.js';
+import { buildLexicon, unglueItem } from './dictionary.js';
+import { cleanList, seedItems } from './extract.js';
 import * as store from './db.js';
+
+const MEALS = ['dorucak', 'rucak', 'vecera'];
+
+/**
+ * Иста завршна обрада коју добија нов јеловник, примењена на ставке које
+ * су већ у бази: знакови са ивица табеле, отргнута слова, изгубљени
+ * размаци и тачке ("пилећа супа И", "воће ___", "свшницла").
+ *
+ * Без овога би поправка стигла тек са следећим PDF-ом, јер се већ
+ * обрађен PDF по отиску прескаче. Дира само дане који се стварно мењају.
+ */
+export async function tidyStoredItems({ log = console.log } = {}) {
+  const range = await store.dayRange();
+  if (!range?.first) return { changed: 0 };
+
+  const days = await store.listDays(range.first, range.last);
+  const lexicon = buildLexicon([...seedItems(), ...(await store.itemCounts())]);
+  let changed = 0;
+
+  for (const day of days) {
+    const meals = {};
+    let differs = false;
+    for (const meal of MEALS) {
+      const before = day.meals?.[meal] ?? [];
+      const after = cleanList(before.map((item) => unglueItem(item, lexicon)));
+      meals[meal] = after;
+      if (after.length !== before.length || after.some((item, i) => item !== before[i])) differs = true;
+    }
+    if (!differs) continue;
+
+    await store.replaceItems(day.date, meals);
+    changed += 1;
+  }
+
+  if (changed > 0) log(`Ставке исправљене у ${changed} дана.`);
+  return { changed };
+}
 
 /**
  * Скида отргнуто слово са краја алерго података и напомене.

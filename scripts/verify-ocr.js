@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { extractMenu } from '../src/extract.js';
 import { checkOcr } from '../src/ocr.js';
 import { discoverMenus, downloadPdf } from '../src/scraper.js';
+import { polishItem } from '../src/polish.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MEALS = ['dorucak', 'rucak', 'vecera'];
@@ -50,12 +51,20 @@ let total = 0;
 let correct = 0;
 const misses = [];
 
+// Ставка коју завршно чишћење намерно мења ("чајна кобасица," у
+// "чајна кобасица") броји се засебно, као и исправка речника: документ
+// ту има запету вишка, а читалац добија чистију ставку.
+const tidied = [];
+
 for (const day of truth.days) {
   const mine = got.get(day.date);
   for (const meal of MEALS) {
     for (const item of day[meal]) {
       total += 1;
-      if (mine && (mine[meal] || []).includes(item)) correct += 1;
+      const list = mine?.[meal] || [];
+      const clean = polishItem(item);
+      if (list.includes(item)) correct += 1;
+      else if (clean !== item && list.includes(clean)) tidied.push({ date: day.date, meal, item, clean });
       else misses.push({ date: day.date, meal, item, mine });
     }
   }
@@ -96,12 +105,13 @@ const graded = misses.map((miss) => ({ ...miss, diff: compare(miss.item, miss.mi
 const fixed = graded.filter((miss) => miss.diff?.letters);
 const broken = graded.filter((miss) => !miss.diff?.letters);
 const share = total ? (correct / total) * 100 : 0;
-const withFixes = total ? ((correct + fixed.length) / total) * 100 : 0;
+const withFixes = total ? ((correct + tidied.length + fixed.length) / total) * 100 : 0;
 
 console.log(`\nСтране: ${stats.pages} (${stats.method}), речник: ${stats.lexicon} речи`);
 console.log(`Дана: ${menu.days.length} од ${truth.days.length}, период ${menu.periodFrom} - ${menu.periodTo}`);
 console.log(`Проверу пред упис пролази: ${accepted.ok ? 'да' : 'НЕ'}`);
 console.log(`\nСтавки: ${total} | исто као у документу: ${correct} (${share.toFixed(1)}%)`);
+console.log(`Очишћен знак вишка из документа: ${tidied.length}`);
 console.log(`Речник поправио грешку документа: ${fixed.length} (са тим: ${withFixes.toFixed(1)}%)`);
 console.log(`Стварно погрешно: ${broken.length}\n`);
 

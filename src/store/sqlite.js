@@ -166,6 +166,21 @@ function writeDay(sourceId, day) {
   }
 }
 
+/**
+ * Мења само ставке једног дана, а дан остаје уз свој извор. Служи за
+ * поправке над већ уписаним јеловником.
+ */
+export async function replaceItems(date, meals) {
+  inTransaction(() => {
+    db.prepare('DELETE FROM items WHERE date = ?').run(date);
+    const insert = db.prepare('INSERT INTO items (date, meal, ord, label) VALUES (?, ?, ?, ?)');
+    for (const meal of ['dorucak', 'rucak', 'vecera']) {
+      (meals[meal] || []).forEach((label, index) => insert.run(date, meal, index, label));
+    }
+    db.prepare('UPDATE days SET updated_at = ? WHERE date = ?').run(now(), date);
+  });
+}
+
 export async function getDay(date) {
   const day = db.prepare('SELECT * FROM days WHERE date = ?').get(date);
   if (!day) return null;

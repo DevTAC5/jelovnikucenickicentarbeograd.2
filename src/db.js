@@ -70,6 +70,7 @@ export const latestSource = gated(store.latestSource);
 export const updateSourceFooter = gated(store.updateSourceFooter);
 export const upsertDay = gated(store.upsertDay);
 export const saveMenu = gated(store.saveMenu);
+export const replaceItems = gated(store.replaceItems);
 export const getDay = gated(store.getDay);
 export const listDays = gated(store.listDays);
 export const dayRange = gated(store.dayRange);

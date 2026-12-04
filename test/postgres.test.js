@@ -194,6 +194,24 @@ test('Postgres: јеловник се уписује цео или никако'
   assert.deepEqual((await store.getDay('2026-11-18')).meals.vecera, ['пита']);
 });
 
+test('Postgres: поправка мења ставке дана, а дан остаје уз свој извор', { skip }, async () => {
+  const sourceId = await store.insertSource({
+    url: 'https://primer.rs/poprava.pdf', sha256: 'hash-poprava', bytes: 1,
+    periodFrom: '2026-09-05', periodTo: '2026-09-05', allergens: '', note: '', dayCount: 1,
+  });
+  await store.upsertDay(sourceId, {
+    date: '2026-09-05', weekday: 'субота', dorucak: ['чај', 'воће ___'], rucak: ['пилећа супа И'], vecera: ['ОНА'],
+  });
+
+  await store.replaceItems('2026-09-05', { dorucak: ['чај', 'воће'], rucak: ['пилећа супа'], vecera: [] });
+
+  const day = await store.getDay('2026-09-05');
+  assert.equal(day.weekday, 'субота');
+  assert.deepEqual(day.meals.dorucak, ['чај', 'воће']);
+  assert.deepEqual(day.meals.rucak, ['пилећа супа']);
+  assert.deepEqual(day.meals.vecera, []);
+});
+
 test('оба складишта нуде исти скуп функција', async () => {
   const sqlite = await import('../src/store/sqlite.js');
   const pg = await import('../src/store/postgres.js');

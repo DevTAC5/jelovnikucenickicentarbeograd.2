@@ -11,7 +11,7 @@ import { checkOcr } from './ocr.js';
 import { cronRoutes } from './cron-routes.js';
 import { remember, recall } from './last-good.js';
 import { note, recent as recentCalls } from './access-log.js';
-import { tidyStoredFooter } from './maintenance.js';
+import { tidyStoredFooter, tidyStoredItems } from './maintenance.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(here, '..', 'public');
@@ -269,6 +269,11 @@ if (process.env.NODE_ENV !== 'test') {
       await tidyStoredFooter();
     } catch (error) {
       console.error(`Поправка подножја није успела: ${error.message}`);
+    }
+    try {
+      await tidyStoredItems();
+    } catch (error) {
+      console.error(`Поправка ставки није успела: ${error.message}`);
     }
   });
 

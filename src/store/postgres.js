@@ -215,6 +215,28 @@ export async function saveMenu(source, days) {
   });
 }
 
+/**
+ * Мења само ставке једног дана, а дан остаје уз свој извор. Служи за
+ * поправке над већ уписаним јеловником.
+ */
+export async function replaceItems(date, meals) {
+  await inTransaction(async (client) => {
+    await client.query('DELETE FROM items WHERE date = $1', [date]);
+    const values = [];
+    const params = [];
+    for (const meal of ['dorucak', 'rucak', 'vecera']) {
+      (meals[meal] || []).forEach((label, index) => {
+        params.push(date, meal, index, label);
+        values.push(`($${params.length - 3}, $${params.length - 2}, $${params.length - 1}, $${params.length})`);
+      });
+    }
+    if (values.length > 0) {
+      await client.query(`INSERT INTO items (date, meal, ord, label) VALUES ${values.join(', ')}`, params);
+    }
+    await client.query('UPDATE days SET updated_at = now() WHERE date = $1', [date]);
+  });
+}
+
 export async function getDay(date) {
   const day = await one('SELECT * FROM days WHERE date = $1', [date]);
   if (!day) return null;

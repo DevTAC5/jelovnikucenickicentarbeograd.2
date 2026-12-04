@@ -51,6 +51,7 @@ export function buildLexicon(items) {
   const phrases = new Set();
   const byShape = new Map();
   const counts = new Map();
+  const abbreviations = new Map();
 
   for (const item of items) {
     const plain = typeof item === 'string';
@@ -59,6 +60,9 @@ export function buildLexicon(items) {
     const times = plain ? 1 : Math.max(1, Number(item.n) || 1);
 
     phrases.add(text.toLowerCase());
+    for (const [, stem] of text.toLowerCase().matchAll(ABBREVIATION)) {
+      abbreviations.set(stem, (abbreviations.get(stem) ?? 0) + times);
+    }
     for (const word of wordsIn(text)) {
       if (word.length < 3) continue;
       words.add(word);
@@ -69,7 +73,59 @@ export function buildLexicon(items) {
     }
   }
 
-  return { words, phrases, byShape, counts };
+  return { words, phrases, byShape, counts, abbreviations };
+}
+
+// Скраћеница уз јело: "св.шницла", "кис. краставац", "посл.колач",
+// "динст. пиринач". Кратак низ слова, тачка, па одмах реч.
+const ABBREVIATION = /(?:^|[^\p{L}])(\p{L}{1,6})\.\s*(?=\p{L})/gu;
+
+// Најкраћи део који сме да се одвоји од слепљене речи.
+const PART_MIN = 3;
+
+/**
+ * Враћа тачку или размак које је скен изгубио између две познате речи.
+ *
+ * Скен понекад не види размак ("јунећасупа") или тачку скраћенице
+ * ("свшницла"). Таква реч није ни у једном облику у речнику, па је
+ * исправка слова не дира. Раздваја се само кад је подела јединствена и
+ * кад су оба дела речи виђене више пута, односно скраћеница која се у
+ * јеловнику стварно користи.
+ *
+ * Проба над целим речником, свих 1735 ставки из базе и оба ручна преписа:
+ * правило раздваја тачно те две речи и ниједну другу.
+ */
+export function unglue(lower, lexicon) {
+  const trusted = (word) => (lexicon.counts?.get(word) ?? 0) >= TRUST_MIN;
+  if (!/^\p{L}+$/u.test(lower)) return null;
+
+  for (const [stem, seen] of lexicon.abbreviations ?? []) {
+    if (seen < TRUST_MIN || !lower.startsWith(stem)) continue;
+    const rest = lower.slice(stem.length);
+    if (rest.length >= PART_MIN && trusted(rest)) return `${stem}.${rest}`;
+  }
+
+  const splits = [];
+  for (let cut = PART_MIN; cut <= lower.length - PART_MIN; cut += 1) {
+    const head = lower.slice(0, cut);
+    const tail = lower.slice(cut);
+    if (trusted(head) && trusted(tail)) splits.push(`${head} ${tail}`);
+  }
+  return splits.length === 1 ? splits[0] : null;
+}
+
+/**
+ * Само раздвајање слепљених речи, без исправке слова. Служи за поправку
+ * ставки које су већ у бази: тамо је свака реч већ "виђена", па пуна
+ * исправка не би дирала ништа.
+ */
+export function unglueItem(text, lexicon) {
+  return String(text).replace(WORD, (word) => {
+    const lower = word.toLowerCase();
+    if ((lexicon.counts?.get(lower) ?? 0) >= TRUST_MIN) return word;
+    const parts = unglue(lower, lexicon);
+    return parts ? matchCase(word, parts) : word;
+  });
 }
 
 /** Растојање измене, прекинуто чим пређе дозвољену границу. */
@@ -148,7 +204,16 @@ function pickByCount(candidates, counts) {
  */
 function correctWord(word, lexicon) {
   const lower = word.toLowerCase();
-  if (lower.length < 3 || lexicon.words.has(lower)) return word;
+  if (lower.length < 3) return word;
+
+  // Слепљена реч може већ да стоји у бази, из ранијег јеловника, па се
+  // гледа пре провере да ли је позната. Једном виђена није доказ.
+  if ((lexicon.counts?.get(lower) ?? 0) < TRUST_MIN) {
+    const parts = unglue(lower, lexicon);
+    if (parts) return matchCase(word, parts);
+  }
+
+  if (lexicon.words.has(lower)) return word;
 
   if (HAS_LATIN.test(lower)) {
     // Прво: иста реч, само прочитана погрешним писмом.

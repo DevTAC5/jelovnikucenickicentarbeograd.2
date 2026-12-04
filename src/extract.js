@@ -13,6 +13,7 @@ import { buildLexicon, correctDay } from './dictionary.js';
 import { toCyrillic } from './translit.js';
 import { weekdayOf, isRealDate } from './dates.js';
 import { acceptMenu } from './validate.js';
+import { polishList } from './polish.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SEED = path.join(here, '..', 'fixtures', 'jelovnik-2026-09-I.json');
@@ -38,8 +39,13 @@ function cleanItem(text) {
   );
 }
 
-function cleanList(list) {
-  const cleaned = (Array.isArray(list) ? list : []).map(cleanItem).filter(Boolean);
+/**
+ * Чисти списак ставки једног оброка. Исти пролаз ради и над ставкама које
+ * су већ у бази, у `src/maintenance.js`, па мора да буде безопасан за
+ * поновно покретање.
+ */
+export function cleanList(list) {
+  const cleaned = polishList((Array.isArray(list) ? list : []).map(cleanItem));
   return cleaned.filter((item, index) => item !== cleaned[index - 1]);
 }
 
