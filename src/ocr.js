@@ -23,6 +23,8 @@ const PAGE_TIMEOUT_MS = 5 * 60_000;
 // Исто и двотачка, која уводи састав ланч пакета ("ланч : печеница").
 const BORDER_NOISE = /^[|!_[\]{}i1lI.;'"`^~\\=+*<>]{1,2}$/;
 
+const LEADING_BORDER = /^[|_[\]{}]+(?=[-–—\p{L}])/u;
+
 /** Да ли је реч само отргнути комад ивице табеле. */
 export function isBorderNoise(text) {
   return BORDER_NOISE.test(text);
@@ -63,7 +65,9 @@ export async function readWords(imagePath) {
     const f = row.split('\t');
     if (f.length < 12) continue;
 
-    const text = f[11].trim();
+    // Ивица табеле уме да се залепи и за почетак праве речи: "|-јунећасупа".
+    // Тада цртица више није на почетку реда и ставка се не препознаје.
+    const text = f[11].trim().replace(LEADING_BORDER, '');
     if (!text || isBorderNoise(text)) continue;
 
     const x = Number(f[6]);

@@ -32,3 +32,6 @@ coverage/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Јеловник преузет ради провере обраде, не иде у репозиторијум
+/*.pdf

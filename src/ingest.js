@@ -1,5 +1,5 @@
 import { discoverMenus, downloadPdf } from './scraper.js';
-import { extractMenu, normalize } from './extract.js';
+import { extractMenu, normalize, PIPELINE_VERSION } from './extract.js';
 import { acceptMenu } from './validate.js';
 import * as store from './db.js';
 
@@ -85,7 +85,11 @@ async function ingestOnce({ log = console.log } = {}) {
     for (const link of links) {
       // Сваки PDF за себе, да квар једног не заустави остале.
       try {
-        const { bytes, sha256 } = await downloadPdf(link.url);
+        const download = await downloadPdf(link.url);
+        const { bytes } = download;
+        // Отисак носи и издање обраде, да побољшано читање стигне и до
+        // јеловника који је већ у бази. Види PIPELINE_VERSION.
+        const sha256 = `${download.sha256}:${PIPELINE_VERSION}`;
         if (await store.findSourceByHash(sha256)) {
           skipped.push(link.readable);
           log(`Прескачем, већ обрађено: ${link.readable}`);

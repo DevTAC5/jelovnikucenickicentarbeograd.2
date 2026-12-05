@@ -40,7 +40,10 @@ export function toLines(words) {
       lines.push({ cy: word.cy, words: [word] });
     }
   }
+  return finishLines(lines);
+}
 
+function finishLines(lines) {
   for (const line of lines) {
     line.words.sort((a, b) => a.x - b.x);
     line.text = line.words.map((w) => w.text).join(' ');
@@ -48,6 +51,55 @@ export function toLines(words) {
     line.top = Math.min(...line.words.map((w) => w.y));
   }
   return lines;
+}
+
+// Колико висина речи сме да одступа од уобичајене па да се њеном положају
+// још верује. Мерено на јеловнику за децембар 2026: реч прочитана са
+// поузданошћу 90 и више обично је висока 24 тачке, док цртица има 3, а
+// реч коју је скен спојио са линијом табеле 53 или само 1 и 2. Висока реч
+// и даље стиже у свој ред, само по најближем суседу уместо по себи.
+const STEADY_MIN = 0.5;
+const STEADY_MAX = 1.6;
+
+// Колико далеко, у висинама реда, реч непоузданог положаја сме да стоји
+// од реда коме се прикључује.
+const ATTACH_REACH = 1.2;
+
+/**
+ * Редови унутар једне колоне, отпорни на речи чија висина не ваља.
+ *
+ * `toLines` пореди реч са последњим редом, уз праг из висине саме речи.
+ * Цртица висока 3 тачке зато не може да уђе ни у један ред, па отвори
+ * свој, а реч иза ње се залепи за њу. Тако је "- ланч пакет (печеница
+ * слајс," постало "пакет (печеница слајс," и "ланч" као почетак следеће
+ * ставке. Реч са погрешном висином има и погрешно средиште, па је
+ * "млеко, јогурт" из реда "- чај, какао млеко, јогурт" испадало као
+ * засебан ред изнад њега.
+ *
+ * Редови се зато граде само од речи уобичајене висине, а остале се
+ * прикључују најближем реду. Реч која нема ред у близини остаје сама,
+ * као и до сада.
+ */
+export function toItemLines(words) {
+  if (words.length === 0) return [];
+  const unit = lineHeight(words);
+  const steady = (w) => w.h >= unit * STEADY_MIN && w.h <= unit * STEADY_MAX;
+
+  const lines = toLines(words.filter(steady)).map((line) => ({ cy: line.cy, words: line.words }));
+  const loose = [];
+
+  for (const word of words.filter((w) => !steady(w))) {
+    let best = null;
+    for (const line of lines) {
+      const distance = Math.abs(word.cy - line.cy);
+      if (distance <= unit * ATTACH_REACH && (!best || distance < best.distance)) best = { line, distance };
+    }
+    if (best) best.line.words.push(word);
+    else loose.push(word);
+  }
+
+  const all = [...lines, ...toLines(loose).map((line) => ({ cy: line.cy, words: line.words }))];
+  return finishLines(all.sort((a, b) => a.cy - b.cy));
 }
 
 /** Типична висина реда на страни, основа за сва растојања. */
@@ -268,7 +320,7 @@ export function parsePage(allWords, lexicon = null, columns = null) {
 
     const byColumn = splitColumns(body, columnX);
     const day = { date: anchor.date };
-    for (const meal of MEALS) day[meal] = itemsFrom(toLines(byColumn[meal]), lexicon);
+    for (const meal of MEALS) day[meal] = itemsFrom(toItemLines(byColumn[meal]), lexicon);
     return day;
   });
 }

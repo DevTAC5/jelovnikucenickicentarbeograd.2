@@ -229,6 +229,19 @@ function correctWord(word, lexicon) {
 
   if (lower.length < CYRILLIC_MIN) return word;
 
+  // Други падеж познате речи није грешка. "јаја" се не види често, али
+  // "јаје" да, па "јаја" јесте исправна реч. Без овога ју је исправка у
+  // децембру 2026. претворила у "јафа", која је на једно слово, а скен
+  // је "јаја" прочитао са поузданошћу 92.
+  const stem = lower.slice(0, -1);
+  const inflected = [...lexicon.words].some(
+    (other) => other !== lower
+      && other.length === lower.length
+      && other.startsWith(stem)
+      && (lexicon.counts?.get(other) ?? 0) >= TRUST_MIN,
+  );
+  if (inflected) return word;
+
   const trusted = [...lexicon.words].filter(
     (candidate) => (lexicon.counts?.get(candidate) ?? 0) >= TRUST_MIN
       && candidate.length >= CYRILLIC_MIN
