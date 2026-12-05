@@ -65,6 +65,15 @@ const STEADY_MAX = 1.6;
 // од реда коме се прикључује.
 const ATTACH_REACH = 1.2;
 
+// Цртица се прикључује само кад ју је скен видео довољно сигурно. Права
+// цртица пред "ланч" има 54, а црта коју скен види у линији табеле 0 до 35.
+const DASH_MIN_CONF = 40;
+
+function attachable(word) {
+  if (/^[-–—]/.test(word.text) && word.conf >= DASH_MIN_CONF) return true;
+  return /\p{Ll}{2}/u.test(word.text);
+}
+
 /**
  * Редови унутар једне колоне, отпорни на речи чија висина не ваља.
  *
@@ -89,6 +98,14 @@ export function toItemLines(words) {
   const loose = [];
 
   for (const word of words.filter((w) => !steady(w))) {
+    // Прикључује се само оно што носи смисао: цртица која отвара ставку
+    // или права реч. Отргнут комад линије ("СИ", "8", "ш") остаје сам и
+    // испада као и до сада; кад се прикључивао, на Render-у је испадало
+    // "воће СИ" и "пица 8".
+    if (!attachable(word)) {
+      loose.push(word);
+      continue;
+    }
     let best = null;
     for (const line of lines) {
       const distance = Math.abs(word.cy - line.cy);
