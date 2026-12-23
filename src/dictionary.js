@@ -52,6 +52,8 @@ export function buildLexicon(items) {
   const byShape = new Map();
   const counts = new Map();
   const abbreviations = new Map();
+  const pairs = new Map();
+  const openers = new Set();
 
   for (const item of items) {
     const plain = typeof item === 'string';
@@ -63,6 +65,13 @@ export function buildLexicon(items) {
     for (const [, stem] of text.toLowerCase().matchAll(ABBREVIATION)) {
       abbreviations.set(stem, (abbreviations.get(stem) ?? 0) + times);
     }
+    const opener = text.toLowerCase().match(/^([^()]+?) \(/);
+    if (opener) openers.add(opener[1]);
+    const letters = text.toLowerCase().match(/\p{L}+/gu) || [];
+    for (let i = 1; i < letters.length; i += 1) {
+      const pair = `${letters[i - 1]} ${letters[i]}`;
+      pairs.set(pair, (pairs.get(pair) ?? 0) + times);
+    }
     for (const word of wordsIn(text)) {
       if (word.length < 3) continue;
       words.add(word);
@@ -73,7 +82,7 @@ export function buildLexicon(items) {
     }
   }
 
-  return { words, phrases, byShape, counts, abbreviations };
+  return { words, phrases, byShape, counts, abbreviations, pairs, openers };
 }
 
 // Скраћеница уз јело: "св.шницла", "кис. краставац", "посл.колач",
@@ -146,6 +155,10 @@ function editDistance(a, b, limit = 1) {
   }
   return previous[b.length];
 }
+
+// Сугласници који у српском не носе падеж на крају речи. Падеж носе
+// самогласници и м, х, г, ј ("месом", "рибљих", "посног", "супој").
+const FIXED_END = /[бвдђжзклљнњпрстћфцчџш]/u;
 
 const onlyOne = (set) => (set && set.size === 1 ? [...set][0] : null);
 
@@ -229,11 +242,26 @@ function correctWord(word, lexicon) {
 
   if (lower.length < CYRILLIC_MIN) return word;
 
+  // Последњи сугласник који не носи падеж сме да се замени другим таквим:
+  // "маслаџ" је "маслац". Иначе завршетак остаје, види испод. Проба над
+  // целим речником: ниједан пар правих речи не разликује се само тако.
+  const stem = lower.slice(0, -1);
+  if (FIXED_END.test(lower.at(-1))) {
+    const swaps = [...lexicon.words].filter(
+      (other) => other !== lower
+        && other.length === lower.length
+        && other.startsWith(stem)
+        && FIXED_END.test(other.at(-1))
+        && (lexicon.counts?.get(other) ?? 0) >= TRUST_MIN,
+    );
+    const swap = pickByCount(swaps, lexicon.counts ?? new Map());
+    if (swap) return matchCase(word, swap);
+  }
+
   // Други падеж познате речи није грешка. "јаја" се не види често, али
   // "јаје" да, па "јаја" јесте исправна реч. Без овога ју је исправка у
   // децембру 2026. претворила у "јафа", која је на једно слово, а скен
   // је "јаја" прочитао са поузданошћу 92.
-  const stem = lower.slice(0, -1);
   const inflected = [...lexicon.words].some(
     (other) => other !== lower
       && other.length === lower.length
@@ -263,10 +291,43 @@ function matchCase(original, replacement) {
   return replacement;
 }
 
+/**
+ * Тачка иза пуне речи, испред наредне, јесте запета коју је скен видео
+ * као тачку: "чај, млеко. јогурт". Тачка иза скраћенице остаје
+ * ("динст. пиринач"), а скраћеница је оно што речник види као такво.
+ */
+function strayPeriods(text, lexicon) {
+  return String(text).replace(/(\p{L}+)\.\s+(?=\p{Ll})/gu, (match, word) => {
+    const lower = word.toLowerCase();
+    if ((lexicon.abbreviations?.get(lower) ?? 0) >= TRUST_MIN) return match;
+    if ((lexicon.counts?.get(lower) ?? 0) < TRUST_MIN) return match;
+    return `${word}, `;
+  });
+}
+
+/**
+ * Враћа отворену заграду коју скен није прочитао: "воће мандарина)" је
+ * "воће (мандарина)". Заграда се враћа само иза почетка који је у речнику
+ * већ виђен испред заграде, као "воће", "салата" или "посл.колач", јер
+ * само тада се зна где је стајала.
+ */
+function reopenParen(text, lexicon) {
+  if (!lexicon.openers || text.includes('(') || !text.trimEnd().endsWith(')')) return text;
+  const lower = text.toLowerCase();
+  const head = [...lexicon.openers]
+    .filter((opener) => lower.startsWith(`${opener} `))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!head) return text;
+  return `${text.slice(0, head.length)} (${text.slice(head.length + 1)}`;
+}
+
 /** Исправља целу ставку, реч по реч, чувајући знакове интерпункције. */
 export function correctItem(text, lexicon) {
-  if (lexicon.phrases.has(String(text).trim().toLowerCase())) return text;
-  return String(text).replace(WORD, (word) => correctWord(word, lexicon));
+  const clean = reopenParen(String(text), lexicon);
+  if (lexicon.phrases.has(clean.trim().toLowerCase())) return clean;
+  // Тачка се гледа тек кад су речи исправљене: у "мгеко. јогурт" реч испред
+  // тачке тек после исправке постаје позната.
+  return strayPeriods(clean.replace(WORD, (word) => correctWord(word, lexicon)), lexicon);
 }
 
 /**

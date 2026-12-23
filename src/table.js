@@ -16,9 +16,11 @@ import { isRealDate } from './dates.js';
 
 const MEALS = ['dorucak', 'rucak', 'vecera'];
 const HEADERS = { ДОРУЧАК: 'dorucak', РУЧАК: 'rucak', ВЕЧЕРА: 'vecera' };
-const DATE = /(\d{2})\.(\d{2})\.(\d{4})/;
+// Тачку скен понекад прочита као запету: "20,12.2026".
+const DATE = /(\d{2})[.,](\d{2})[.,](\d{4})/;
 const FOOTER = /Верзија|Страница|примене|АЛЕРГО|НАПОМЕНА|састав/i;
-const DASH = /^[-–—]/;
+// Цртицу на почетку реда скен понекад прочита као доњи наводник: "„Воће".
+const DASH = /^[-–—„]/;
 
 // Крај реда после кога ставка сигурно тече даље: зарез, или везник
 // који сам за себе не може да затвори ставку.
@@ -151,10 +153,27 @@ const CONTINUATION_MIN_CONF = 60;
  */
 function knownDish(text, lexicon) {
   if (!lexicon) return null;
-  if (lexicon.phrases.has(text.toLowerCase())) return text;
+  if (lexicon.phrases.has(text.toLowerCase())) return caseOf(text);
   const trimmed = text.slice(1);
-  if (text.length > 3 && lexicon.phrases.has(trimmed.toLowerCase())) return trimmed;
+  if (text.length > 3 && lexicon.phrases.has(trimmed.toLowerCase())) return caseOf(trimmed);
   return null;
+}
+
+/**
+ * Познато јело прочитано измешаним великим и малим словима, као "ВОЋе"
+ * 28.12.2026, пише се малим, како га пише јеловник. Иначе га чишћење
+ * баци, јер у њему нема три мала слова.
+ */
+function caseOf(text) {
+  return /\p{Lu}/u.test(text.slice(1)) ? text.toLowerCase() : text;
+}
+
+/** Да ли су крај претходне ставке и почетак реда већ виђени као пар речи. */
+function seenTogether(previous, text, lexicon) {
+  if (!lexicon?.pairs || !previous) return false;
+  const last = previous.toLowerCase().match(/\p{L}+/gu)?.at(-1);
+  const first = text.toLowerCase().match(/\p{L}+/u)?.[0];
+  return Boolean(last && first && lexicon.pairs.has(`${last} ${first}`));
 }
 
 /**
@@ -183,7 +202,11 @@ export function itemsFrom(lines, lexicon = null) {
     // расекло надвоје, јер је "фета сир" и само за себе познато јело. Без
     // везника исто тако "...чоколадно млеко и / кифла", јер је и "кифла"
     // познато јело.
-    const continues = CONTINUES.test(items.at(-1) ?? '');
+    //
+    // Исто важи кад су последња реч претходног реда и прва реч овог већ
+    // виђене заједно: "пилећа / прса", "кромпир / салата". И "прса" и
+    // "салата" стоје у речнику као засебна јела, па су отварале нову ставку.
+    const continues = CONTINUES.test(items.at(-1) ?? '') || seenTogether(items.at(-1), text, lexicon);
 
     const dish = continues ? null : knownDish(text, lexicon);
     if (dish) {
@@ -298,6 +321,58 @@ export function headerColumns(pages) {
   return columns;
 }
 
+/** Ред са заглављем колона: бар два од ДОРУЧАК, РУЧАК и ВЕЧЕРА. */
+function isHeaderRow(line) {
+  return line.words.filter((word) => HEADERS[word.text]).length >= 2;
+}
+
+/**
+ * Ред који носи дан у недељи уз заграду, као "(четвртак)" или
+ * "(понедељак". Заграда је услов, да реч из јела не отвори дан.
+ */
+function isWeekdayRow(line) {
+  return line.words.some((word) => WEEKDAY.test(word.text) && /[()]/.test(word.text));
+}
+
+// Колико далеко, у висинама реда, стоје редови који заједно отварају
+// један дан: датум, дан у недељи и заглавље колона. У децембру 2026.
+// заглавље стоји 45 до 55 тачака испод датума, а прва ставка дана још
+// толико ниже. Два дана су увек више стотина тачака један од другог.
+const DAY_ROW_REACH = 3;
+
+/**
+ * Редови који отварају дан, по реду на страни.
+ *
+ * Дан отвара ред са датумом. Ред са датумом је на скену затамњен и чита
+ * се лоше: у јеловнику за другу половину децембра 2026. "20,12.2026" има
+ * запету уместо тачке, 24.12. је прочитан као "рала202елод четвртак)", а
+ * за 18, 22. и 30. није прочитано ништа. Њихова јела су се прелила у
+ * претходни дан, који је имао и по двадесет ставки, а дан је нестао.
+ *
+ * Зато дан отвара и заглавље колона, које се чита скоро без грешке, и ред
+ * са даном у недељи. Редови који стоје близу један другом, као датум и
+ * заглавље испод њега, чине један почетак дана. Датум остаје празан ако
+ * није прочитан, па га `assembleDays` изведе из суседа.
+ *
+ * Враћа `{ start, end, date }`: први и последњи ред почетка дана.
+ */
+export function dayAnchors(lines, unit) {
+  const anchors = [];
+  lines.forEach((line, index) => {
+    const opens = dayDate(line);
+    if (!opens && !isHeaderRow(line) && !isWeekdayRow(line)) return;
+
+    const last = anchors.at(-1);
+    if (last && line.cy - lines[last.end].cy <= unit * DAY_ROW_REACH) {
+      last.end = index;
+      if (opens && !last.dated) Object.assign(last, { date: opens.date, dated: true });
+      return;
+    }
+    anchors.push({ start: index, end: index, date: opens?.date ?? null, dated: Boolean(opens) });
+  });
+  return anchors.map(({ start, end, date }) => ({ start, end, date }));
+}
+
 /**
  * Издваја дневне блокове са једне стране.
  *
@@ -318,16 +393,12 @@ export function parsePage(allWords, lexicon = null, columns = null) {
   const columnX = columns ?? headerColumns([words]);
   const lines = toLines(words);
 
-  const anchors = [];
-  lines.forEach((line, index) => {
-    const opens = dayDate(line);
-    if (opens) anchors.push({ index, date: opens.date });
-  });
+  const anchors = dayAnchors(lines, unit);
 
   return anchors.map((anchor, order) => {
     const next = anchors[order + 1];
     const body = lines
-      .slice(anchor.index + 1, next ? next.index : lines.length)
+      .slice(anchor.end + 1, next ? next.start : lines.length)
       .filter((line) => !isDayLabel(line))
       .flatMap((line) => line.words)
       // Заглавље колона није јело. Избацује се по имену, па не мора да се
@@ -357,12 +428,53 @@ function splitColumns(words, headerX) {
   const boundary1 = (left + middle) / 2;
   const boundary2 = (middle + right) / 2;
 
+  const letterWidth = typicalLetterWidth(words);
   const columns = { dorucak: [], rucak: [], vecera: [] };
   for (const word of words) {
-    const meal = word.cx < boundary1 ? 'dorucak' : word.cx < boundary2 ? 'rucak' : 'vecera';
+    let meal = word.cx < boundary1 ? 'dorucak' : word.cx < boundary2 ? 'rucak' : 'vecera';
+    if (inflated(word, letterWidth)) {
+      if (straddles(word, boundary1)) meal = nearerSide(word, words, 'dorucak', 'rucak') ?? meal;
+      else if (straddles(word, boundary2)) meal = nearerSide(word, words, 'rucak', 'vecera') ?? meal;
+    }
     columns[meal].push(word);
   }
   return columns;
+}
+
+const straddles = (word, boundary) => word.x < boundary && word.x + word.w > boundary;
+
+// Колико пута шире од уобичајеног слово мора да буде да би оквир важио за
+// надуван. "чорба" 27.12.2026. има 45 тачака по слову, а речи око ње 13 до 16.
+const INFLATED = 2;
+
+/** Медијана ширине по слову, мерена на речима од бар три слова. */
+function typicalLetterWidth(words) {
+  const widths = words
+    .filter((word) => word.text.length >= 3 && word.w > 0)
+    .map((word) => word.w / word.text.length)
+    .sort((a, b) => a - b);
+  return widths.length ? widths[Math.floor(widths.length / 2)] : Infinity;
+}
+
+// Само надуван оквир сме да се помера. Права реч уз саму ивицу колоне
+// иначе остаје где јој је средина.
+const inflated = (word, letterWidth) => word.w / Math.max(1, word.text.length) > letterWidth * INFLATED;
+
+/**
+ * Колона за реч чији оквир прелази границу колона.
+ *
+ * Скен уме да споји реч са линијом табеле, па оквир буде много шири од
+ * речи. "чорба" у ручку 27.12.2026. имала је оквир од 468 до 691, са
+ * средином четврт тачке лево од границе, па је завршила у доручку, а у
+ * ручку је остало "од поврћа посна". Таква реч иде уз ону суседну реч у
+ * истом реду која јој је ближа; кад су подједнако далеко, одлучује средина.
+ */
+function nearerSide(word, words, leftMeal, rightMeal) {
+  const row = words.filter((other) => other !== word && Math.abs(other.cy - word.cy) < Math.max(other.h, word.h) * 0.6);
+  const left = Math.min(Infinity, ...row.filter((o) => o.x + o.w <= word.x + 1).map((o) => word.x - (o.x + o.w)));
+  const right = Math.min(Infinity, ...row.filter((o) => o.x >= word.x + word.w - 1).map((o) => o.x - (word.x + word.w)));
+  if (left === right) return null;
+  return right < left ? rightMeal : leftMeal;
 }
 
 /**
@@ -477,6 +589,31 @@ function dropMisreadDates(days) {
   for (const i of wrong) days[i].date = null;
 }
 
+const isEmptyDay = (day) => MEALS.every((meal) => !day[meal]?.length);
+
+/**
+ * Дан који страна пресече: ред са датумом на дну једне стране, а
+ * заглавље колона и јела на врху следеће, или заглавље на дну а датум на
+ * врху. Откад заглавље отвара дан, то су два блока, од којих је онај на
+ * дну стране празан. Спајају се у један, иначе би празан блок добио свој
+ * дан и сви дани иза њега би се померили.
+ */
+function joinAcrossPages(pages) {
+  const days = [];
+  for (const page of pages) {
+    page.forEach((source, index) => {
+      const day = { ...source };
+      const previous = days.at(-1);
+      if (index === 0 && previous && isEmptyDay(previous) && Boolean(previous.date) !== Boolean(day.date)) {
+        days[days.length - 1] = { ...day, date: day.date ?? previous.date };
+        return;
+      }
+      days.push(day);
+    });
+  }
+  return days;
+}
+
 /**
  * Спаја стране у један јеловник и попуњава датуме који нису прочитани.
  *
@@ -492,7 +629,7 @@ function dropMisreadDates(days) {
  * дане више не прати документ.
  */
 export function assembleDays(pages) {
-  const days = pages.flat().map((day) => ({ ...day }));
+  const days = joinAcrossPages(pages);
   dropMisreadDates(days);
   if (!days.some((day) => day.date)) return days;
 
