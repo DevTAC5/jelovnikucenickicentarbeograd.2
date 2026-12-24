@@ -6,6 +6,13 @@ const MONTHS = ['јануар', 'фебруар', 'март', 'април', 'м�
 const TZ_FALLBACK = 'Europe/Belgrade';
 
 const el = (id) => document.getElementById(id);
+
+// Прегледач после освежавања сам врати страницу где је била, и то тек кад
+// се садржај исцрта. На телефону то стиже после клизања на оброк и
+// прекине га, па освежена страница остане где је корисник био. Без
+// враћања свако учитавање креће од врха, као прво отварање, и клизање на
+// оброк ради исто и после освежавања.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 const state = { meta: null, days: new Map(), selected: null, prefs: { dorucak: true, rucak: true, vecera: true } };
 
 /* ---------- Помоћне функције за датуме ---------- */
@@ -129,6 +136,14 @@ async function load({ meta } = {}) {
   // приказ сам стаје на оброк који је у току, или на први наредни, да се
   // не тражи руком усред служења.
   const focus = params.get('obrok');
+
+  // Оброк из обавештења важи само за тај долазак. Остане ли у адреси,
+  // свако касније освежавање води на њега, а не на оброк који је у току.
+  if (focus) {
+    params.delete('obrok');
+    const ostatak = params.toString();
+    history.replaceState(null, '', `${location.pathname}${ostatak ? `?${ostatak}` : ''}`);
+  }
   const sada = whatsOn();
   const cilj = focus || (sada.date === state.selected ? sada.meal.key : null);
   if (!cilj) return;

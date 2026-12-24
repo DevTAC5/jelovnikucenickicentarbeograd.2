@@ -1232,3 +1232,21 @@ test('комад слова иза затворене заграде се ски
   assert.equal(polishItem('воће (јабука) пи'), 'воће (јабука)');
   assert.equal(polishItem('јаје на око (2), пире од спанаћа'), 'јаје на око (2), пире од спанаћа');
 });
+
+test('освежена страница клизи на оброк као при првом отварању', () => {
+  // Прегледач после освежавања сам враћа стару позицију, тек кад се
+  // садржај исцрта. На телефону то стигне после клизања на оброк и
+  // прекине га, па је освежена страница остајала где је корисник био.
+  const app = fs.readFileSync('./public/app.js', 'utf8');
+  assert.match(app, /history\.scrollRestoration = 'manual'/, 'прегледач не сме сам да враћа позицију');
+  assert.ok(
+    app.indexOf("scrollRestoration = 'manual'") < app.indexOf('async function load'),
+    'искључење мора да важи пре првог исцртавања',
+  );
+
+  // Оброк из обавештења важи само за тај долазак, иначе свако касније
+  // освежавање води на њега уместо на оброк који је у току.
+  const deo = app.slice(app.indexOf("const focus = params.get('obrok')"), app.indexOf('const sada = whatsOn()'));
+  assert.match(deo, /params\.delete\('obrok'\)/, 'оброк из обавештења мора да изађе из адресе');
+  assert.match(deo, /history\.replaceState/, 'адреса се мења без новог учитавања');
+});
