@@ -103,3 +103,29 @@ test('у поноћ изабран дан уступа место новом д�
   const shown = openAt('2026-12-24T22:50:00Z', '', [{ click: '2026-12-30' }, { minutes: 15 }, { back: true }]);
   assert.match(shown.head, /^Данас, 25\. децембар/);
 });
+
+test('трака следећег оброка је кратка, а картица не понавља одбројавање', () => {
+  // 22:59: до сутрашњег доручка у 06:30 има 7 ч 31 мин.
+  const shown = openAt('2026-12-24T21:59:00Z');
+  assert.equal(shown.upNext, 'Доручак сутра у 06:30 за 7 ч 31 мин');
+  assert.deepEqual(shown.marks, { dorucak: '', rucak: '', vecera: '' });
+});
+
+test('док се оброк служи, трака одбројава, а картица само каже да се служи', () => {
+  // 12:00, ручак траје до 15:00.
+  const shown = openAt('2026-12-24T11:00:00Z');
+  assert.equal(shown.upNext, 'Ручак се служи, до 15:00 још 3 ч 0 мин');
+  assert.equal(shown.marks.rucak, 'служи се');
+  assert.equal(shown.marks.dorucak, 'било');
+});
+
+test('напомена из PDF-а се пише обичним словима, не само великим', () => {
+  const source = {
+    note: 'У СЛУЧАЈУ НЕДОСТАТКА НАМИРНИЦА, ЕЛЕКТРИЧНЕ ЕНЕРГИЈЕ ИЛИ ВОДЕ МОЖЕ ДОЋИ ДО ИЗМЕНЕ ЈЕЛОВНИКА. ХВАЛА.',
+  };
+  const out = execFileSync(process.execPath, [HELPER, JSON.stringify({
+    time: '2026-12-24T09:45:00Z', meta: { ...meta, source }, menu,
+  })], { encoding: 'utf8', timeout: 30000 });
+  assert.equal(JSON.parse(out).foot,
+    'У случају недостатка намирница, електричне енергије или воде може доћи до измене јеловника. Хвала.');
+});

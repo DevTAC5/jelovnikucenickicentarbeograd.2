@@ -96,7 +96,18 @@ for (const step of steps) {
   await new Promise((resolve) => setTimeout(resolve, 300));
 }
 
-const head = String(byId.get('dayHead')?.innerHTML ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const text = (html) => String(html ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const head = text(byId.get('dayHead')?.innerHTML);
+const upNext = text(byId.get('upNext')?.innerHTML);
+const foot = text(byId.get('foot')?.innerHTML);
+// Ознаке на картицама последњег приказаног дана, по оброку.
+const marks = {};
+for (const card of created) {
+  const id = String(card.id ?? '');
+  if (!id.startsWith('meal-')) continue;
+  const mark = String(card.innerHTML ?? '').match(/<span class="mark[^"]*"[^>]*>([^<]*)<\/span>/);
+  marks[id.slice(5)] = mark ? mark[1] : '';
+}
 const scrolled = log.filter((line) => line.startsWith('скрол на ')).map((line) => line.split(' ')[2]);
-process.stdout.write(JSON.stringify({ head, scrolled, log, restoration: history.scrollRestoration }));
+process.stdout.write(JSON.stringify({ head, upNext, foot, marks, scrolled, log, restoration: history.scrollRestoration }));
 process.exit(0);

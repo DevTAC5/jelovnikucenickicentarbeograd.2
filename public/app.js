@@ -426,12 +426,11 @@ function renderDay() {
     const paket = times ? '' : '<p class="paket">Добија се на ручку, не служи се увече.</p>';
 
     // Ознака поред наслова говори у ком је стању оброк, да се не мора
-    // рачунати из сата. Одбројавање прати исти откуцај као трака изнад.
+    // рачунати из сата. Одбројавање стоји само у траци изнад, па га
+    // картица не понавља.
     let mark = '';
     if (stanje === 'у току') {
-      mark = `<span class="mark active" data-countdown="${meal.key}">служи се још ${leftText(trenutno.minutes)}</span>`;
-    } else if (istaknut) {
-      mark = `<span class="mark next" data-countdown="${meal.key}">${untilText(trenutno.minutes)}</span>`;
+      mark = '<span class="mark active">служи се</span>';
     } else if (stanje === 'прошло' && isToday) {
       // Ознака стоји само данас, где раздваја оброке међусобно. На прошлом
       // дану су сва три прошла, па би три исте ознаке биле само бука.
@@ -479,22 +478,27 @@ function renderUpNext() {
       box.innerHTML = `<span><b>${sada.meal.label}</b> се служи, до ${sada.times.endsAt}</span>`
         + `<span class="cd">још ${leftText(sada.minutes)}</span>`;
     } else {
+      // Кратко, да све стане у један ред и на уском телефону.
       const when = sada.date === state.today ? '' : 'сутра ';
-      box.innerHTML = `<span>Следећи оброк: <b>${sada.meal.label}</b> ${when}у ${sada.times.startsAt}</span>`
+      box.innerHTML = `<span><b>${sada.meal.label}</b> ${when}у ${sada.times.startsAt}</span>`
         + `<span class="cd">${untilText(sada.minutes)}</span>`;
-    }
-
-    // Одбројавање на самој картици прати исти откуцај.
-    const badge = document.querySelector(`.mark[data-countdown="${sada.meal.key}"]`);
-    if (badge) {
-      badge.textContent = sada.kind === 'у току'
-        ? `служи се још ${leftText(sada.minutes)}`
-        : untilText(sada.minutes);
     }
   };
 
   tick();
   renderUpNext.timer = setInterval(tick, 30000);
+}
+
+/**
+ * Напомена из PDF-а је писана само великим словима. Тако се тешко чита,
+ * па се пише обичним: велико слово само на почетку реченице. Текст који
+ * већ има мала слова остаје какав јесте.
+ */
+function sentenceCase(text) {
+  if (/\p{Ll}/u.test(text)) return text;
+  return text
+    .toLowerCase()
+    .replace(/(^|[.!?]\s+)(\p{L})/gu, (match, before, letter) => before + letter.toUpperCase());
 }
 
 function renderFooter() {
@@ -506,7 +510,7 @@ function renderFooter() {
   }
   const parts = [];
   if (source.allergens) parts.push(`<div><b>Алерго инфо:</b> ${escapeHtml(source.allergens)}</div>`);
-  if (source.note) parts.push(`<div>${escapeHtml(source.note)}</div>`);
+  if (source.note) parts.push(`<div>${escapeHtml(sentenceCase(source.note))}</div>`);
   if (source.url && source.url.startsWith('http')) {
     parts.push(`<div>Извор: <a href="${escapeHtml(source.url)}" rel="noopener">званични PDF јеловник</a></div>`);
   }

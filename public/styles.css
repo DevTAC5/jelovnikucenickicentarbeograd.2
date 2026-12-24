@@ -12,6 +12,9 @@
   --serving-soft: #e6f4ea;
   --radius: 16px;
   --safe: env(safe-area-inset-bottom, 0px);
+  /* Текст на плавој подлози. */
+  --on-accent: #fff;
+  --on-accent-soft: #dbe7ff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -26,6 +29,9 @@
     --warm: #e8a06a;
     --serving: #3fa564;
     --serving-soft: #12251a;
+    /* Плава је ноћу светла, па бела слова на њој не могу да се прочитају. */
+    --on-accent: #0f172a;
+    --on-accent-soft: #1e2b45;
   }
 }
 
@@ -43,10 +49,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Заглавље и трака следећег оброка одлазе са страницом. Залепљена остаје
+   само трака дана. */
 .top {
-  position: sticky;
-  top: 0;
-  z-index: 20;
   padding: 18px 16px 10px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
@@ -77,22 +82,31 @@ h1 { margin: 0; font-size: 26px; letter-spacing: -.02em; }
   border: 2px solid var(--card);
 }
 
+/* Све у једном реду, и на уском телефону. */
 .upnext {
   margin-top: 12px;
   padding: 10px 13px;
   border-radius: 12px;
   background: var(--accent-soft);
   color: var(--ink);
-  font-size: 14px;
+  font-size: clamp(12.5px, 3.9vw, 14px);
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
+.upnext > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .upnext { cursor: pointer; }
 .upnext b { font-weight: 650; }
 .upnext .cd { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .strip {
+  position: sticky;
+  /* На iPhone-у страница иде испод сата и батерије, па трака стаје испод њих. */
+  top: env(safe-area-inset-top, 0px);
+  z-index: 20;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
   display: flex;
   gap: 8px;
   overflow-x: auto;
@@ -118,8 +132,8 @@ h1 { margin: 0; font-size: 26px; letter-spacing: -.02em; }
 }
 .chip small { display: block; font-size: 11px; color: var(--muted); }
 .chip strong { display: block; font-size: 17px; font-weight: 650; }
-.chip[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.chip[aria-selected="true"] small { color: #dbe7ff; }
+.chip[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.chip[aria-selected="true"] small { color: var(--on-accent-soft); }
 .chip.today:not([aria-selected="true"]) { border-color: var(--accent); }
 
 main { padding: 0 16px; }
@@ -166,7 +180,7 @@ main { padding: 0 16px; }
   letter-spacing: .01em;
   white-space: nowrap;
 }
-.mark.next { background: var(--accent); color: #fff; font-variant-numeric: tabular-nums; }
+.mark.next { background: var(--accent); color: var(--on-accent); font-variant-numeric: tabular-nums; }
 .mark.past { background: var(--line); color: var(--muted); }
 
 /* Оброк који се управо служи. Најважније стање, па има своју боју. */
@@ -321,7 +335,7 @@ main { padding: 0 16px; }
   border: 0;
   border-radius: 12px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
