@@ -76,6 +76,36 @@ function attachable(word) {
   return /\p{Ll}{2}/u.test(word.text);
 }
 
+// Кратка реч која у јеловнику стварно стоји: везник или предлог од једног
+// слова ("туњевине и киселих") и број комада ("мармелада 2 и", "2)").
+const SHORT_WORD = /^(?:[иуаско]|\(?\d{1,2}[),]*)$/u;
+
+// Колико сигуран мора да буде скен да би се кратка реч прикључила.
+// Отргнути комади линије имају 60 и 70, а права слова 97.
+const SHORT_MIN_CONF = 90;
+
+/**
+ * Да ли кратка реч погрешне висине припада реду до кога стоји.
+ *
+ * Скен понекад споји слово са линијом табеле, па "и" или "2" добије оквир
+ * висок 43 тачке уместо 24. Таква реч нема два мала слова, па је као
+ * отргнут комад остајала сама и испадала. У децембру 2026. тако је
+ * нестало "и" из "намаз од туњевине и киселих краставаца" и "2" из
+ * "мармелада 2 и кифла".
+ *
+ * Отргнут комад линије је, напротив, пљоснат (висок 2 до 4 тачке) и
+ * несигуран. Зато се кратка реч прикључује само кад је сигурна, није
+ * пљосната и стоји одмах уз реч тог реда, као што стоји реч у реченици.
+ */
+function shortWordFits(word, line, unit) {
+  if (!SHORT_WORD.test(word.text) || word.conf < SHORT_MIN_CONF || word.h < unit * STEADY_MIN) return false;
+  return line.words.some((other) => {
+    const before = word.x - (other.x + other.w);
+    const after = other.x - (word.x + word.w);
+    return (before >= -unit / 2 && before <= unit) || (after >= -unit / 2 && after <= unit);
+  });
+}
+
 /**
  * Редови унутар једне колоне, отпорни на речи чија висина не ваља.
  *
@@ -100,20 +130,16 @@ export function toItemLines(words) {
   const loose = [];
 
   for (const word of words.filter((w) => !steady(w))) {
-    // Прикључује се само оно што носи смисао: цртица која отвара ставку
-    // или права реч. Отргнут комад линије ("СИ", "8", "ш") остаје сам и
-    // испада као и до сада; кад се прикључивао, на Render-у је испадало
-    // "воће СИ" и "пица 8".
-    if (!attachable(word)) {
-      loose.push(word);
-      continue;
-    }
     let best = null;
     for (const line of lines) {
       const distance = Math.abs(word.cy - line.cy);
       if (distance <= unit * ATTACH_REACH && (!best || distance < best.distance)) best = { line, distance };
     }
-    if (best) best.line.words.push(word);
+    // Прикључује се само оно што носи смисао: цртица која отвара ставку,
+    // права реч или кратка реч која стоји уз свој ред. Отргнут комад линије
+    // ("СИ", "8", "ш") остаје сам и испада као и до сада; кад се
+    // прикључивао, на Render-у је испадало "воће СИ" и "пица 8".
+    if (best && (attachable(word) || shortWordFits(word, best.line, unit))) best.line.words.push(word);
     else loose.push(word);
   }
 

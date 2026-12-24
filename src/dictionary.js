@@ -199,6 +199,34 @@ function pickByCount(candidates, counts) {
 }
 
 /**
+ * Крај који српска реч не може да има.
+ *
+ * Падеж се на м, х, г и ј завршава само иза самогласника ("месом",
+ * "посног", "рибљих", "супој"). Ако испред таквог слова стоји сугласник,
+ * крај није падеж него погрешно прочитано слово: "паштетг" је "паштета".
+ * Р се изузима, јер у "врх" носи слог.
+ *
+ * Гледа се и реч која је већ у бази, ако је виђена само једном: тако је
+ * "паштетг" из децембра 2026. ушао у речник и после тога се сматрао
+ * познатим. Реч виђена више пута остаје, јер је вероватно права.
+ */
+function impossibleEnding(word, lower, lexicon) {
+  if (lower.length < CYRILLIC_MIN || HAS_LATIN.test(lower)) return null;
+  if ((lexicon.counts?.get(lower) ?? 0) >= TRUST_MIN) return null;
+  if (!/[мхгј]/u.test(lower.at(-1)) || !/[бвгдђжзклљмнњпстћфхцчџш]/u.test(lower.at(-2))) return null;
+
+  const stem = lower.slice(0, -1);
+  const vowelEnd = [...lexicon.words].filter(
+    (other) => other.length === lower.length
+      && other.startsWith(stem)
+      && /[аеиоу]/u.test(other.at(-1))
+      && (lexicon.counts?.get(other) ?? 0) >= TRUST_MIN,
+  );
+  const swap = pickByCount(vowelEnd, lexicon.counts ?? new Map());
+  return swap ? matchCase(word, swap) : null;
+}
+
+/**
  * Исправља једну реч.
  *
  * Реч у којој се појавила латиница скен је сигурно поквaрио, па се она
@@ -228,6 +256,9 @@ function correctWord(word, lexicon) {
     const parts = unglue(lower, lexicon);
     if (parts) return matchCase(word, parts);
   }
+
+  const impossible = impossibleEnding(word, lower, lexicon);
+  if (impossible) return impossible;
 
   if (lexicon.words.has(lower)) return word;
 
@@ -327,7 +358,11 @@ function reopenParen(text, lexicon) {
 /** Исправља целу ставку, реч по реч, чувајући знакове интерпункције. */
 export function correctItem(text, lexicon) {
   const clean = reopenParen(String(text), lexicon);
-  if (lexicon.phrases.has(clean.trim().toLowerCase())) return clean;
+  // Позната ставка се не дира, осим речи чији крај српска реч не може да
+  // има. Погрешно прочитана ставка уђе у базу и после тога је позната.
+  if (lexicon.phrases.has(clean.trim().toLowerCase())) {
+    return clean.replace(WORD, (word) => impossibleEnding(word, word.toLowerCase(), lexicon) ?? word);
+  }
   // Тачка се гледа тек кад су речи исправљене: у "мгеко. јогурт" реч испред
   // тачке тек после исправке постаје позната.
   return strayPeriods(clean.replace(WORD, (word) => correctWord(word, lexicon)), lexicon);
