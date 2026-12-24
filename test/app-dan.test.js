@@ -35,8 +35,8 @@ const dan = (date) => ({ date, meals: { dorucak: ['чај, млеко, јогу�
 const menu = { days: ['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27', '2026-12-30'].map(dan) };
 
 /** Отвара апликацију у датом тренутку (UTC) и враћа шта је приказала. */
-function openAt(time, search = '') {
-  const out = execFileSync(process.execPath, [HELPER, JSON.stringify({ time, meta, menu, search })], {
+function openAt(time, search = '', steps = []) {
+  const out = execFileSync(process.execPath, [HELPER, JSON.stringify({ time, meta, menu, search, steps })], {
     encoding: 'utf8',
     timeout: 30000,
   });
@@ -70,7 +70,36 @@ test('после вечере остаје данас кад сутрашњег 
   assert.deepEqual(shown.scrolled, []);
 });
 
-test('дан изабран у адреси важи и после вечере', () => {
+test('дан из обавештења важи и после вечере', () => {
   const shown = openAt('2026-12-24T20:30:00Z', '?dan=2026-12-24');
   assert.match(shown.head, /^Данас, 24\. децембар/);
+});
+
+test('обавештење отвара свој дан и оброк, а адреса се чисти', () => {
+  // Без чишћења би свако касније освежавање водило на дан из обавештења.
+  const shown = openAt('2026-12-24T09:45:00Z', '?dan=2026-12-27&obrok=rucak');
+  assert.match(shown.head, /^недеља, 27\. децембар/);
+  assert.deepEqual(shown.scrolled, ['meal-rucak']);
+  assert.ok(shown.log.includes('адреса /'), shown.log.join(' / '));
+});
+
+test('изабран дан се не памти у адреси, па освежавање враћа на данас', () => {
+  // Корисник погледа шта је за шест дана. Адреса остаје "/", па освежена
+  // страница отвара данас, као што је отворила и први пут.
+  const shown = openAt('2026-12-24T09:45:00Z', '', [{ click: '2026-12-30' }]);
+  assert.match(shown.head, /^среда, 30\. децембар/);
+  assert.deepEqual(shown.log.filter((line) => line.startsWith('адреса')), []);
+});
+
+test('изабран дан остаје кад се корисник врати у апликацију', () => {
+  // Повратак после два минута освежи податке, али не сме да врати на данас
+  // човека који је у сред гледања.
+  const shown = openAt('2026-12-24T09:45:00Z', '', [{ click: '2026-12-30' }, { minutes: 3 }, { back: true }]);
+  assert.match(shown.head, /^среда, 30\. децембар/);
+});
+
+test('у поноћ изабран дан уступа место новом дану', () => {
+  // 23:50, па петнаест минута касније повратак у апликацију.
+  const shown = openAt('2026-12-24T22:50:00Z', '', [{ click: '2026-12-30' }, { minutes: 15 }, { back: true }]);
+  assert.match(shown.head, /^Данас, 25\. децембар/);
 });

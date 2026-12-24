@@ -13,7 +13,7 @@ const el = (id) => document.getElementById(id);
 // враћања свако учитавање креће од врха, као прво отварање, и клизање на
 // оброк ради исто и после освежавања.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-const state = { meta: null, days: new Map(), selected: null, prefs: { dorucak: true, rucak: true, vecera: true } };
+const state = { meta: null, days: new Map(), selected: null, picked: false, prefs: { dorucak: true, rucak: true, vecera: true } };
 
 /* ---------- Помоћне функције за датуме ---------- */
 
@@ -106,6 +106,7 @@ function defaultDay() {
 async function load({ meta } = {}) {
   const isRefresh = Boolean(state.meta);
   const keepScroll = window.scrollY;
+  const juce = state.today;
 
   // Кад позивалац већ држи свеж опис, не тражи се поново. Тако освежавање
   // мимо кеша не заврши тако што дане узме по старом опсегу из кеша.
@@ -122,9 +123,23 @@ async function load({ meta } = {}) {
   state.stale = Boolean(state.meta.stale || data.stale);
   state.staleSince = state.meta.staleSince || data.staleSince || null;
 
+  // Дан и оброк у адреси долазе само из обавештења и важе само за тај
+  // долазак. Адреса се одмах чисти, па освежавање враћа на дан који се
+  // отвара сам, а не на дан из обавештења.
   const params = new URLSearchParams(location.search);
   const requested = params.get('dan');
-  state.selected = state.days.has(requested) ? requested : defaultDay();
+  const focus = params.get('obrok');
+  if (requested || focus) history.replaceState(null, '', location.pathname);
+
+  // Дан који је корисник изабрао руком остаје док је страница отворена,
+  // и кад се подаци освеже при повратку у апликацију. Освежавање странице
+  // и нов дан у поноћ враћају на дан који се отвара сам: ко је погледао
+  // шта је за пет дана, после освежавања види данас или сутра.
+  const zadrzi = isRefresh && state.picked && juce === state.today && state.days.has(state.selected);
+  if (!zadrzi) {
+    state.picked = state.days.has(requested);
+    state.selected = state.picked ? requested : defaultDay();
+  }
 
   renderStrip();
   renderDay();
@@ -147,15 +162,6 @@ async function load({ meta } = {}) {
   // Долазак из обавештења води на тражени оброк. Иначе, при отварању
   // приказ сам стаје на оброк који је у току, или на први наредни, да се
   // не тражи руком усред служења.
-  const focus = params.get('obrok');
-
-  // Оброк из обавештења важи само за тај долазак. Остане ли у адреси,
-  // свако касније освежавање води на њега, а не на оброк који је у току.
-  if (focus) {
-    params.delete('obrok');
-    const ostatak = params.toString();
-    history.replaceState(null, '', `${location.pathname}${ostatak ? `?${ostatak}` : ''}`);
-  }
   const sada = whatsOn();
   const cilj = focus || (sada.date === state.selected ? sada.meal.key : null);
   if (!cilj) return;
@@ -245,11 +251,10 @@ function renderStrip() {
     chip.setAttribute('aria-selected', String(date === state.selected));
     chip.innerHTML = `<small>${WEEK_SHORT[weekdayIndex(date)]}</small><strong>${Number(date.slice(8))}</strong>`;
     chip.addEventListener('click', () => {
+      // Избор се памти само у страници, не у адреси, па га освежавање
+      // странице заборави. Повратак у апликацију га не дира.
       state.selected = date;
-      // Адреса памти изабран дан кад он није онај који се отвара сам. Тако
-      // ни освежавање ни повратак у апликацију после вечере не одведу на
-      // сутра човека који је баш хтео да погледа данас.
-      history.replaceState(null, '', date === defaultDay() ? '/' : `/?dan=${date}`);
+      state.picked = true;
       renderStrip();
       renderDay();
       renderUpNext();
@@ -743,7 +748,7 @@ el('upNext').addEventListener('click', () => {
   const next = state.next;
   if (!next || !state.days.has(next.date)) return;
   state.selected = next.date;
-  history.replaceState(null, '', next.date === defaultDay() ? '/' : `/?dan=${next.date}`);
+  state.picked = true;
   renderStrip();
   renderDay();
   el(`meal-${next.meal.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });

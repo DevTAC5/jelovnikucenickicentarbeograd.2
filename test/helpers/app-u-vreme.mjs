@@ -2,12 +2,18 @@
 // Аргумент је JSON: { time, meta, menu, search }. Свака провера иде у свом
 // процесу, јер app.js при учитавању покреће тајмере и мења глобалне објекте.
 // Исписује JSON: наслов дана, промене адресе и картице на које је клизио.
-const { time: fakeIso, meta, menu, search = '' } = JSON.parse(process.argv[2]);
+//
+// Уз `steps` се после учитавања изводе кораци, редом:
+//   { click: 'YYYY-MM-DD' }  додир на дан у траци
+//   { minutes: n }           сат иде n минута унапред
+//   { back: true }           повратак у апликацију (visibilitychange)
+const { time: fakeIso, meta, menu, search = '', steps = [] } = JSON.parse(process.argv[2]);
 
 const Real = Date;
 const fake = new Real(fakeIso).getTime();
 const started = Real.now();
-const now = () => fake + (Real.now() - started);
+let skip = 0;
+const now = () => fake + skip + (Real.now() - started);
 globalThis.Date = class extends Real {
   constructor(...args) { super(...(args.length ? args : [now()])); }
   static now() { return now(); }
@@ -21,12 +27,18 @@ const rects = (name) => {
 };
 
 // Елемент који прима све: свако својство је опет елемент, сваки позив враћа елемент.
+const created = [];
+const docListeners = [];
+
 function stub(name) {
   const props = {};
+  const listeners = [];
   const fn = function () {};
   return new Proxy(fn, {
     get(_, key) {
       if (key in props) return props[key];
+      if (key === 'addEventListener') return (type, handler) => listeners.push([type, handler]);
+      if (key === '__fire') return (type) => listeners.filter(([t]) => t === type).forEach(([, h]) => h({}));
       if (key === Symbol.toPrimitive) return () => '';
       if (key === Symbol.iterator) return function* () {};
       if (key === 'then') return undefined;
@@ -45,10 +57,10 @@ const byId = new Map();
 globalThis.window = globalThis;
 globalThis.document = {
   getElementById: (id) => { if (!byId.has(id)) byId.set(id, stub(id)); return byId.get(id); },
-  createElement: (tag) => stub(`<${tag}>`),
+  createElement: (tag) => { const element = stub(`<${tag}>`); created.push(element); return element; },
   querySelector: () => null,
   querySelectorAll: () => [],
-  addEventListener: () => {},
+  addEventListener: (type, handler) => docListeners.push([type, handler]),
   visibilityState: 'visible',
   hidden: false,
 };
@@ -71,6 +83,18 @@ globalThis.fetch = async (url) => {
 
 await import(new URL('../../public/app.js', import.meta.url).href);
 await new Promise((resolve) => setTimeout(resolve, 1500));
+
+for (const step of steps) {
+  if (step.click) {
+    const day = Number(step.click.slice(8));
+    const chip = [...created].reverse().find((element) => String(element.innerHTML ?? '').includes(`<strong>${day}</strong>`));
+    if (!chip) throw new Error(`нема дана ${step.click} у траци`);
+    chip.__fire('click');
+  }
+  if (step.minutes) skip += step.minutes * 60000;
+  if (step.back) docListeners.filter(([type]) => type === 'visibilitychange').forEach(([, handler]) => handler());
+  await new Promise((resolve) => setTimeout(resolve, 300));
+}
 
 const head = String(byId.get('dayHead')?.innerHTML ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const scrolled = log.filter((line) => line.startsWith('скрол на ')).map((line) => line.split(' ')[2]);
