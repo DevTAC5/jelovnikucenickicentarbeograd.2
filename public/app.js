@@ -82,6 +82,27 @@ function menuWindow(today, first, last) {
   return { from: first && first > donja ? first : donja, to };
 }
 
+/**
+ * Дан који се отвара кад корисник није сам изабрао неки.
+ *
+ * То је дан следећег оброка. Кад су данашњи оброци прошли, после вечере,
+ * а викендом већ после ручка, јер се ланч пакет добија уз ручак, следећи
+ * оброк је сутрашњи доручак, па се отвара сутра и приказ стаје на њега.
+ * Раније се и тада отварао данашњи дан, на коме више нема шта да се чека.
+ *
+ * Кад данашњег дана нема у бази, отвара се последњи који постоји, не
+ * први. Између два јеловника то је најближи дан који има смисла
+ * показати. Раније се отварао најстарији од преосталих, па је човек
+ * шеснаестог видео тринаести и нигде није писало зашто.
+ */
+function defaultDay() {
+  const sledeci = whatsOn().date;
+  if (sledeci !== state.today && state.days.has(sledeci)) return sledeci;
+  if (state.days.has(state.today)) return state.today;
+  const postojeci = [...state.days.keys()];
+  return postojeci[postojeci.length - 1] || state.today;
+}
+
 async function load({ meta } = {}) {
   const isRefresh = Boolean(state.meta);
   const keepScroll = window.scrollY;
@@ -103,16 +124,7 @@ async function load({ meta } = {}) {
 
   const params = new URLSearchParams(location.search);
   const requested = params.get('dan');
-  // Кад данашњег дана нема у бази, отвара се последњи који постоји, не
-  // први. Између два јеловника то је најближи дан који има смисла
-  // показати. Раније се отварао најстарији од преосталих, па је човек
-  // шеснаестог видео тринаести и нигде није писало зашто.
-  const postojeci = [...state.days.keys()];
-  state.selected = state.days.has(requested)
-    ? requested
-    : state.days.has(state.today)
-      ? state.today
-      : postojeci[postojeci.length - 1] || state.today;
+  state.selected = state.days.has(requested) ? requested : defaultDay();
 
   renderStrip();
   renderDay();
@@ -234,7 +246,10 @@ function renderStrip() {
     chip.innerHTML = `<small>${WEEK_SHORT[weekdayIndex(date)]}</small><strong>${Number(date.slice(8))}</strong>`;
     chip.addEventListener('click', () => {
       state.selected = date;
-      history.replaceState(null, '', date === state.today ? '/' : `/?dan=${date}`);
+      // Адреса памти изабран дан кад он није онај који се отвара сам. Тако
+      // ни освежавање ни повратак у апликацију после вечере не одведу на
+      // сутра човека који је баш хтео да погледа данас.
+      history.replaceState(null, '', date === defaultDay() ? '/' : `/?dan=${date}`);
       renderStrip();
       renderDay();
       renderUpNext();
@@ -353,6 +368,9 @@ function mealState(meal, dateStr) {
 function renderDay() {
   const day = state.days.get(state.selected);
   const isToday = state.selected === state.today;
+  // После вечере се сам отвара сутрашњи дан, па наслов мора да каже да
+  // је то сутра, а не данас.
+  const isTomorrow = state.selected === shift(state.today, 1);
 
   const stale = state.stale
     ? `<p class="stale">Приказ од ${state.staleSince ? new Date(state.staleSince).toLocaleString('sr-RS') : 'раније'}. `
@@ -368,8 +386,9 @@ function renderDay() {
       + `${human(poslednji)}. Нови излази на почетку и средином месеца, а апликација га покупи сама.</p>`
     : '';
 
-  el('dayHead').innerHTML = `<h2>${isToday ? 'Данас' : WEEK_LONG[weekdayIndex(state.selected)]}, ${human(state.selected)}</h2>
-    <p>${isToday ? WEEK_LONG[weekdayIndex(state.selected)] : ''}</p>${ceka}${stale}`;
+  const naslov = isToday ? 'Данас' : isTomorrow ? 'Сутра' : WEEK_LONG[weekdayIndex(state.selected)];
+  el('dayHead').innerHTML = `<h2>${naslov}, ${human(state.selected)}</h2>
+    <p>${isToday || isTomorrow ? WEEK_LONG[weekdayIndex(state.selected)] : ''}</p>${ceka}${stale}`;
 
   el('empty').hidden = Boolean(day);
   const container = el('meals');
@@ -724,7 +743,7 @@ el('upNext').addEventListener('click', () => {
   const next = state.next;
   if (!next || !state.days.has(next.date)) return;
   state.selected = next.date;
-  history.replaceState(null, '', next.date === state.today ? '/' : `/?dan=${next.date}`);
+  history.replaceState(null, '', next.date === defaultDay() ? '/' : `/?dan=${next.date}`);
   renderStrip();
   renderDay();
   el(`meal-${next.meal.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
