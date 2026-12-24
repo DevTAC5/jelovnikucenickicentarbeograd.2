@@ -8,7 +8,7 @@
 // сваком подизању, а мења само оно што се стварно разликује.
 
 import { trimTail } from './table.js';
-import { buildLexicon, unglueItem } from './dictionary.js';
+import { buildLexicon, mergeBroken, unglueItem } from './dictionary.js';
 import { cleanList, seedItems } from './extract.js';
 import * as store from './db.js';
 
@@ -35,7 +35,7 @@ export async function tidyStoredItems({ log = console.log } = {}) {
     let differs = false;
     for (const meal of MEALS) {
       const before = day.meals?.[meal] ?? [];
-      const after = cleanList(before.map((item) => unglueItem(item, lexicon)));
+      const after = cleanList(mergeBroken(before.map((item) => unglueItem(item, lexicon)), lexicon));
       meals[meal] = after;
       if (after.length !== before.length || after.some((item, i) => item !== before[i])) differs = true;
     }

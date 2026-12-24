@@ -67,9 +67,10 @@ export function buildLexicon(items) {
     }
     const opener = text.toLowerCase().match(/^([^()]+?) \(/);
     if (opener) openers.add(opener[1]);
-    const letters = text.toLowerCase().match(/\p{L}+/gu) || [];
-    for (let i = 1; i < letters.length; i += 1) {
-      const pair = `${letters[i - 1]} ${letters[i]}`;
+    // Пар су две речи између којих стоји само размак. "сир, ајвар" није
+    // пар: зарез каже да су то два јела.
+    for (const [, left, right] of text.toLowerCase().matchAll(PAIR)) {
+      const pair = `${left} ${right}`;
       pairs.set(pair, (pairs.get(pair) ?? 0) + times);
     }
     for (const word of wordsIn(text)) {
@@ -155,6 +156,8 @@ function editDistance(a, b, limit = 1) {
   }
   return previous[b.length];
 }
+
+const PAIR = /(\p{L}+)\s+(?=(\p{L}+))/gu;
 
 // Сугласници који у српском не носе падеж на крају речи. Падеж носе
 // самогласници и м, х, г, ј ("месом", "рибљих", "посног", "супој").
@@ -374,12 +377,37 @@ export function splitMerged(items, lexicon) {
   return out;
 }
 
+/**
+ * Враћа реч која је као засебна ставка одсечена од претходне.
+ *
+ * Ставка од једне речи иде назад уз претходну кад су последња реч
+ * претходне и она већ виђене једна уз другу, без знака између. На Render-у
+ * је тако доручак 26.12.2026. имао "прженице, фета сир, пилећа" и "прса",
+ * а ручак 25.12. "пржена риба ослић, кромпир" и "салата". У свим ранијим
+ * јеловницима правило би дирнуло само један дан, 27.11.2026, и то исту
+ * грешку: "кајгана пилећа" и "прса".
+ */
+export function mergeBroken(items, lexicon) {
+  const out = [];
+  for (const item of items) {
+    const previous = out.at(-1);
+    const last = previous?.toLowerCase().match(/(\p{L}+)$/u)?.[1];
+    const single = /^\p{L}+$/u.test(item);
+    if (single && last && (lexicon.pairs?.get(`${last} ${item.toLowerCase()}`) ?? 0) >= TRUST_MIN) {
+      out[out.length - 1] = `${previous} ${item}`;
+      continue;
+    }
+    out.push(item);
+  }
+  return out;
+}
+
 /** Цео пролаз исправке над једним даном. */
 export function correctDay(day, lexicon) {
   const fixed = { ...day };
   for (const meal of ['dorucak', 'rucak', 'vecera']) {
     const corrected = (day[meal] || []).map((item) => correctItem(item, lexicon));
-    fixed[meal] = splitMerged(corrected, lexicon);
+    fixed[meal] = splitMerged(mergeBroken(corrected, lexicon), lexicon);
   }
   return fixed;
 }
